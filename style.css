@@ -34,9 +34,23 @@ body {
   padding: 0;
 }
 
+html {
+  background: var(--bg);
+}
+
+/* La página no hace scroll: alto fijo a la pantalla y safe areas de iOS
+   (notch, barra de estado black-translucent, home indicator) como padding.
+   Solo scrollea la vista previa de config (.tree). */
 body {
   height: 100vh;
   height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  padding:
+    env(safe-area-inset-top)
+    env(safe-area-inset-right)
+    env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
@@ -46,6 +60,7 @@ body {
    ocupa el ancho completo igualmente ya que max-width > viewport. */
 .app {
   max-width: 480px;
+  height: 100%;
   margin: 0 auto;
 }
 
@@ -56,8 +71,7 @@ section {
   justify-content: center;
   gap: 1.5rem;
   width: 100%;
-  height: 100vh;
-  height: 100dvh;
+  height: 100%;
   text-align: center;
   padding: 1rem;
 }
@@ -99,9 +113,25 @@ button:active {
 section.screen-config {
   justify-content: flex-start;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   gap: 1.1rem;
-  padding: 1.75rem 1.25rem 2.5rem;
+  padding: 1.75rem 1.25rem 1.5rem;
 }
+
+section.screen-config::-webkit-scrollbar { display: none; }
+
+/* La sección ya no es el scroller en la práctica: la vista previa ocupa el
+   alto sobrante (flex:1) y es ella quien scrollea por dentro. Solo si los
+   campos no caben (pantallas muy bajas) la sección cae a scroll propio. */
+section.screen-config > * { flex: none; }
+section.screen-config > .preview-card {
+  flex: 1 1 auto;
+  min-height: 6.5rem;
+  display: flex;
+  flex-direction: column;
+}
+.preview-card .card-label { flex: none; }
 
 .config-header {
   display: flex;
@@ -252,8 +282,22 @@ section.screen-config {
   display: flex;
   flex-direction: column;
   gap: 0;
-  margin-left: 16px;
+  /* padding (no margin) para que el badge ×N, que sobresale a la izquierda,
+     no quede recortado por el overflow */
+  padding: 4px 2px 4px 16px;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  /* --fade-top/--fade-bottom los pone updateTreeFades() en app.js: 0 si no
+     hay más contenido en esa dirección, 28px si lo hay. */
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bottom, 0px)), transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bottom, 0px)), transparent 100%);
 }
+.tree::-webkit-scrollbar { display: none; }
+.tree > * { flex: none; }
 
 .row {
   display: flex;

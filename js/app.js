@@ -79,7 +79,27 @@ document.addEventListener('alpine:init', () => {
       });
       // $refs.configPreview no está garantizado hasta que Alpine termine de
       // procesar el resto del árbol del componente — ver issue #30.
-      this.$nextTick(() => this.renderConfigPreview());
+      this.$nextTick(() => {
+        this.renderConfigPreview();
+        const tree = this.$refs.configPreview;
+        if (tree) {
+          tree.addEventListener('scroll', () => this.updateTreeFades(), { passive: true });
+          if (window.ResizeObserver) new ResizeObserver(() => this.updateTreeFades()).observe(tree);
+          window.addEventListener('resize', () => this.updateTreeFades());
+        }
+      });
+    },
+
+    // Difumina el borde superior/inferior de la vista previa solo cuando hay
+    // más contenido en esa dirección (sustituye a la scrollbar, oculta).
+    updateTreeFades() {
+      const el = this.$refs.configPreview;
+      if (!el) return;
+      const max = el.scrollHeight - el.clientHeight;
+      const top = el.scrollTop > 2 ? 28 : 0;
+      const bottom = max - el.scrollTop > 2 ? 28 : 0;
+      el.style.setProperty('--fade-top', top + 'px');
+      el.style.setProperty('--fade-bottom', bottom + 'px');
     },
 
     // Vista previa vertical en vivo de la pantalla config — ver issue #30.
@@ -127,6 +147,7 @@ document.addEventListener('alpine:init', () => {
         container.appendChild(this.renderPreviewLeaf({ type: 'prep', duration: result.initialPrepSeconds }));
       }
       container.appendChild(this.renderPreviewGroup(result.group, 0));
+      this.updateTreeFades();
     },
 
     renderPreviewLeaf(leaf) {
