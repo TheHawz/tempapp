@@ -27,8 +27,37 @@
     <section x-show="screen === 'config'" x-transition class="screen-config">
       <div class="config-header">
         <div class="wordmark">tempapp</div>
-        <h1>Configurar entreno</h1>
+        <div class="preset-title" @click.outside="presetMenuOpen = false; presetAction = ''">
+          <button type="button" class="preset-trigger" :class="activePreset ? 'has-preset' : ''"
+                  @click="presetMenuOpen = !presetMenuOpen; presetAction = ''" :aria-expanded="presetMenuOpen">
+            <h1><span x-text="presetTitle"></span><span class="dirty" x-show="presetDirty">*</span></h1>
+            <span class="caret" aria-hidden="true" x-text="presetMenuOpen ? '▴' : '▾'"></span>
+          </button>
+          <div class="preset-menu" x-show="presetMenuOpen" x-cloak>
+            <template x-for="p in presetList" :key="p.name">
+              <button type="button" class="preset-item" :class="activePreset && activePreset.name === p.name ? 'active' : ''" @click="applyPreset(p)">
+                <span x-text="p.name"></span>
+                <span class="tag" x-show="p.source === 'user'" x-text="p.overrides ? 'mío · sobrescribe' : 'mío'"></span>
+              </button>
+            </template>
+            <p class="preset-empty" x-show="presetList.length === 0">Sin presets en este modo.</p>
+            <div class="preset-actions" x-show="presetAction === ''">
+              <button type="button" x-show="activePreset && presetDirty" @click="saveActivePreset()">Guardar cambios</button>
+              <button type="button" @click="startPresetAction('new')">Guardar como nuevo…</button>
+              <button type="button" x-show="activeIsUser" @click="startPresetAction('rename')">Renombrar…</button>
+              <button type="button" class="danger" x-show="activeIsUser" @click="deleteActivePreset()">Borrar</button>
+              <button type="button" @click="openPresetYaml()">Mis presets (YAML)…</button>
+            </div>
+            <form class="preset-name" x-show="presetAction !== ''" @submit.prevent="confirmPresetAction()">
+              <input type="text" x-ref="presetNameInput" x-model="presetNameInput" maxlength="40"
+                     :placeholder="presetAction === 'rename' ? 'Nuevo nombre' : 'Nombre del preset'" autocomplete="off">
+              <button type="submit" aria-label="Confirmar">✓</button>
+              <button type="button" aria-label="Cancelar" @click="presetAction = ''">✕</button>
+            </form>
+          </div>
+        </div>
       </div>
+      <p class="form-error preset-errors" x-show="presetErrors.length" x-text="presetErrors.join('\n')"></p>
 
       <div class="type-selector">
         <button type="button" :class="workoutType === 'series' ? 'active' : ''" @click="workoutType = 'series'; renderConfigPreview()">Serie</button>
@@ -120,6 +149,19 @@
 
       <button type="button" class="start-btn" @click="start()">Empezar</button>
     </section>
+
+    <div class="yaml-overlay" x-show="presetYamlOpen" x-cloak>
+      <div class="yaml-panel">
+        <div class="card-label">Mis presets · YAML</div>
+        <textarea x-model="presetYamlText" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="YAML de presets"></textarea>
+        <p class="form-error" x-show="presetYamlError" x-text="presetYamlError"></p>
+        <div class="yaml-buttons">
+          <button type="button" @click="savePresetYaml()">Guardar</button>
+          <button type="button" @click="copyPresetYaml()">Copiar</button>
+          <button type="button" @click="presetYamlOpen = false">Cerrar</button>
+        </div>
+      </div>
+    </div>
 
     <section x-show="screen === 'running'" x-transition class="screen-running">
       <div class="stage" :data-phase="phaseType">
