@@ -1,6 +1,6 @@
 // Service worker: cachea la app para que funcione offline (p.ej. en el gym).
 // Sube CACHE_VERSION cuando cambies archivos para forzar la actualización.
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const CACHE = `tempapp-${CACHE_VERSION}`;
 
 const SHELL = [
@@ -9,6 +9,8 @@ const SHELL = [
   'style.css',
   'manifest.json',
   'vendor/alpine.min.js',
+  'vendor/js-yaml.min.mjs',
+  'presets.yml',
   'icons/icon.svg',
   'icons/logo.svg',
   'icons/icon-192.png',
@@ -20,6 +22,7 @@ const SHELL = [
   'js/flattenPath.js',
   'js/parseWorkoutText.js',
   'js/phaseHierarchy.js',
+  'js/presets.js',
   'js/sound.js',
   'js/workoutBuilder.js',
 ];

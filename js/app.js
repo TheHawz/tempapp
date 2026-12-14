@@ -7,6 +7,17 @@ import { buildSeriesWorkout, buildRepeaterWorkout } from './workoutBuilder.js';
 import { createSoundController } from './sound.js';
 import { buildBrackets } from './phaseHierarchy.js';
 import { parseWorkoutText } from './parseWorkoutText.js';
+import { parsePresets, dumpPresets, mergePresets, emptyPresets, FIELDS } from './presets.js';
+
+const PRESETS_STORAGE_KEY = 'tempapp.presets.v1';
+// Valores por defecto de campos opcionales (los mismos que usan los builders).
+const PRESET_FIELD_DEFAULTS = { initialPrep: 0, rest: 0, restPrep: 0, rounds: 1, betweenRest: 0, betweenRestPrep: 0, sets: 1 };
+
+// Propiedad de estado Alpine que corresponde a (modo, clave de preset).
+function presetProp(mode, key) {
+  if (mode === 'texto') return key === 'text' ? 'textWorkoutInput' : 'textInitialPrep';
+  return mode + key[0].toUpperCase() + key.slice(1);
+}
 
 const RING_CIRC = 2 * Math.PI * 54;
 
@@ -73,7 +84,27 @@ document.addEventListener('alpine:init', () => {
     textInitialPrep: 5,
     textWorkoutInput: "(10''/20''x5 /3') x4",
 
+    // --- Presets ---
+    presetsDefault: emptyPresets(),
+    presetsUser: emptyPresets(),
+    presetsUserYaml: '',
+    presetErrors: [],
+    activePreset: null,   // { mode, name } del preset aplicado, o null
+    presetBase: '',       // snapshot de campos al aplicar/guardar (para detectar cambios)
+    presetMenuOpen: false,
+    presetAction: '',     // '' | 'new' | 'rename'
+    presetNameInput: '',
+    presetYamlOpen: false,
+    presetYamlText: '',
+    presetYamlError: '',
+
     init() {
+      this.loadPresets();
+      this.$watch('workoutType', () => {
+        if (this.activePreset && this.activePreset.mode !== this.workoutType) this.activePreset = null;
+        this.presetMenuOpen = false;
+        this.presetAction = '';
+      });
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && this.engine) this.update();
       });
@@ -88,6 +119,161 @@ document.addEventListener('alpine:init', () => {
           window.addEventListener('resize', () => this.updateTreeFades());
         }
       });
+    },
+
+    // ---------- Presets ----------
+
+    async loadPresets() {
+      try {
+        const res = await fetch('presets.yml');
+        if (res.ok) {
+          const { presets, errors } = parsePresets(await res.text());
+          this.presetsDefault = presets;
+          this.presetErrors = errors.map((e) => 'presets.yml: ' + e);
+        }
+      } catch (e) { /* sin red y sin caché: solo presets del usuario */ }
+      try {
+        this.presetsUserYaml = localStorage.getItem(PRESETS_STORAGE_KEY) || '';
+      } catch (e) { this.presetsUserYaml = ''; }
+      const { presets, errors } = parsePresets(this.presetsUserYaml);
+      this.presetsUser = presets;
+      this.presetErrors.push(...errors.map((e) => 'Mis presets: ' + e));
+    },
+
+    get presetList() {
+      return mergePresets(this.presetsDefault, this.presetsUser)[this.workoutType] || [];
+    },
+
+    get presetTitle() {
+      return this.activePreset ? this.activePreset.name : 'Configurar entreno';
+    },
+
+    currentPresetFields() {
+      const mode = this.workoutType;
+      const out = {};
+      for (const k of FIELDS[mode]) out[k] = this[presetProp(mode, k)];
+      return out;
+    },
+
+    get presetDirty() {
+      return !!this.activePreset && JSON.stringify(this.currentPresetFields()) !== this.presetBase;
+    },
+
+    applyPreset(p) {
+      const mode = this.workoutType;
+      for (const k of FIELDS[mode]) {
+        this[presetProp(mode, k)] = k in p ? p[k] : (PRESET_FIELD_DEFAULTS[k] ?? 0);
+      }
+      this.activePreset = { mode, name: p.name };
+      this.presetBase = JSON.stringify(this.currentPresetFields());
+      this.presetMenuOpen = false;
+      this.presetAction = '';
+      this.formError = '';
+      this.renderConfigPreview();
+    },
+
+    persistUserPresets() {
+      this.presetsUserYaml = dumpPresets(this.presetsUser);
+      try {
+        localStorage.setItem(PRESETS_STORAGE_KEY, this.presetsUserYaml);
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+      } catch (e) {
+        this.formError = 'No se pudo guardar en este dispositivo (almacenamiento no disponible).';
+      }
+    },
+
+    // Guarda los campos actuales como preset del usuario con ese nombre
+    // (si ya existe uno suyo con ese nombre, lo sobrescribe).
+    saveUserPreset(name) {
+      name = name.trim();
+      if (!name) return false;
+      const mode = this.workoutType;
+      const fields = this.currentPresetFields();
+      try {
+        // Valida con los mismos builders antes de guardar.
+        const test = parsePresets(dumpPresets({ ...emptyPresets(), [mode]: [{ name, ...fields }] }));
+        if (test.errors.length) throw new Error(test.errors[0]);
+      } catch (e) {
+        this.formError = 'No se puede guardar: ' + e.message;
+        return false;
+      }
+      const list = this.presetsUser[mode];
+      const i = list.findIndex((x) => x.name === name);
+      const preset = { name, ...fields };
+      if (i >= 0) list[i] = preset; else list.push(preset);
+      this.persistUserPresets();
+      this.activePreset = { mode, name };
+      this.presetBase = JSON.stringify(fields);
+      this.formError = '';
+      return true;
+    },
+
+    startPresetAction(kind) {
+      this.presetAction = kind;
+      this.presetNameInput = kind === 'rename' && this.activePreset ? this.activePreset.name : '';
+      this.$nextTick(() => this.$refs.presetNameInput && this.$refs.presetNameInput.focus());
+    },
+
+    confirmPresetAction() {
+      const name = this.presetNameInput.trim();
+      if (!name) return;
+      if (this.presetAction === 'rename' && this.activePreset) {
+        const list = this.presetsUser[this.workoutType];
+        const i = list.findIndex((x) => x.name === this.activePreset.name);
+        if (i >= 0) {
+          list[i] = { ...list[i], name };
+          this.persistUserPresets();
+          this.activePreset = { mode: this.workoutType, name };
+        }
+      } else if (!this.saveUserPreset(name)) {
+        return;
+      }
+      this.presetAction = '';
+      this.presetMenuOpen = false;
+    },
+
+    // ¿El preset activo es uno del usuario (renombrable/borrable)?
+    get activeIsUser() {
+      if (!this.activePreset) return false;
+      return this.presetsUser[this.workoutType].some((x) => x.name === this.activePreset.name);
+    },
+
+    saveActivePreset() {
+      if (this.activePreset && this.saveUserPreset(this.activePreset.name)) this.presetMenuOpen = false;
+    },
+
+    deleteActivePreset() {
+      if (!this.activeIsUser) return;
+      const mode = this.workoutType;
+      this.presetsUser[mode] = this.presetsUser[mode].filter((x) => x.name !== this.activePreset.name);
+      this.persistUserPresets();
+      this.activePreset = null;
+      this.presetMenuOpen = false;
+    },
+
+    openPresetYaml() {
+      this.presetYamlText = this.presetsUserYaml;
+      this.presetYamlError = '';
+      this.presetYamlOpen = true;
+      this.presetMenuOpen = false;
+    },
+
+    savePresetYaml() {
+      const { presets, errors } = parsePresets(this.presetYamlText);
+      if (errors.length) { this.presetYamlError = errors.join('\n'); return; }
+      this.presetsUser = presets;
+      this.persistUserPresets();
+      this.presetYamlOpen = false;
+      this.activePreset = null;
+    },
+
+    async copyPresetYaml() {
+      try {
+        await navigator.clipboard.writeText(this.presetYamlText);
+        this.presetYamlError = 'Copiado.';
+      } catch (e) {
+        this.presetYamlError = 'No se pudo copiar; selecciona el texto manualmente.';
+      }
     },
 
     // Difumina el borde superior/inferior de la vista previa solo cuando hay

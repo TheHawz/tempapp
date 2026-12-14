@@ -1,0 +1,28 @@
+version: 1
+presets:
+  serie:
+    - name: Tabata
+      initialPrep: 5
+      work: 20
+      rest: 10
+      restPrep: 0
+      rounds: 8
+
+  repeater:
+    - name: Repeaters 7/3 x5
+      initialPrep: 5
+      work: 7
+      rest: 3
+      cycleRounds: 5
+      betweenRest: 120
+      betweenRestPrep: 10
+      sets: 3
+
+  texto:
+    - name: 7/3 x5
+      initialPrep: 5
+      text: "((7''/3''x5) /1') x3"
+
+    - name: 7/3 x5 L/R
+      initialPrep: 5
+      text: "((7''/3''x5)x2 /1') x3"
